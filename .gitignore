@@ -1,0 +1,8 @@
+# OS
+.DS_Store
+
+# Credentials
+credentials.json
+client_secret*.json
+token.json
+*.pickle
