@@ -1,6 +1,6 @@
 # Interview Coach — Powered by Claude
 
-An AI interview coach that remembers your history, helps you prep for real interviews, and gets sharper the more you use it. Every session builds on the last.
+An AI interview coach that remembers your history, helps you prep for real interviews, and gets sharper the more you use it. Every session builds on the last. Created by Liam O'Casey, adapted from https://github.com/noamseg/interview-coach-skill.
 
 ---
 
