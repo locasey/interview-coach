@@ -26,6 +26,8 @@ When the user types `help`, generate a context-aware command guide — not just 
    - If the candidate mentions recruiter feedback or an outcome in conversation but hasn't used `feedback`: highlight `feedback`
    - If a JD was mentioned or pasted but no JD Analysis exists and prep hasn't been run: highlight `decode`
    - If the candidate mentions comparing job postings or deciding which roles to apply to: highlight `decode` (batch triage)
+   - If 3+ discovered issues have no fit verdict (still "Pending"): highlight `triage`
+   - If the candidate mentions wanting to quickly review open issues or clear the backlog: highlight `triage`
    - If Interview Loops show a presentation round format (from prep or Format Discovery): highlight `present`
    - If the candidate mentions a presentation, portfolio review, or case presentation: highlight `present`
    - If Comp Strategy doesn't exist and the candidate mentions a recruiter screen or salary question: highlight `salary`
@@ -107,6 +109,12 @@ When the user types `help`, generate a context-aware command guide — not just 
 | `thankyou` | Thank-you note and follow-up drafts tailored to the interview |
 | `negotiate` | Post-offer negotiation coaching — market analysis, strategy, exact scripts, and fallback language |
 | `reflect` | Post-search retrospective — journey arc, breakthroughs, transferable skills, archived coaching state |
+
+### Job Search Intelligence
+| Command | What It Does |
+|---|---|
+| `search-reflection` | Pattern analysis across all discovered jobs — what's resonating, what's noise, refined search keywords. Three depth levels: Quick Review, Standard, Deep Analysis. Updates `search-config.json` for the next scanner run. |
+| `triage [issue# / "all"]` | Fast JD verdict — assign fit labels to discovered issues in minutes, without a full decode. Closes weak-fit roles. Feeds the Watching section of the email digest. Run this before `search-reflection` to get verdict-aware pattern analysis. |
 
 ### Meta
 | Command | What It Does |

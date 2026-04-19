@@ -1,0 +1,13 @@
+{
+  "role_titles": [
+    "Your Target Role Title",
+    "Alternate Role Title"
+  ],
+  "positive_signals": [
+    "Industry or company type you want",
+    "Product type you want to work on"
+  ],
+  "negative_filters": [],
+  "last_updated": "",
+  "updated_by": "manual"
+}

@@ -9,7 +9,7 @@ Required env vars:
   SERPER_API_KEY     — serper.dev (free tier: 2,500 queries)
   ANTHROPIC_API_KEY  — Anthropic console
   GITHUB_TOKEN       — auto-provided by GitHub Actions
-  GITHUB_REPO        — e.g. "your-username/your-repo-name"
+  GITHUB_REPO        — e.g. "locasey/interview-coach-skill"
 """
 
 import os
@@ -17,29 +17,52 @@ import json
 import re
 import requests
 from datetime import date
+from pathlib import Path
 from github import Github
 import anthropic
 
-# TODO: Replace these with the job titles you're searching for
-ROLE_TITLES = [
-    "Your Target Role 1",
-    "Your Target Role 2",
-    "Your Target Role 3",
-]
+# Load search config (with fallback to defaults if missing)
+def load_config():
+    config_path = Path(__file__).parent.parent / "search-config.json"
+    if config_path.exists():
+        with open(config_path, "r") as f:
+            return json.load(f)
+    return {
+        "role_titles": [
+            "Deployment Strategist",
+            "Forward Deployed Engineer",
+            "Implementation Manager",
+            "Solutions Engineer",
+        ],
+        "positive_signals": [
+            "Series B–D SaaS, government tech, regulated industry, or enterprise software companies",
+            "Companies building data/analytics/AI products",
+            "Roles involving customer-facing technical implementation or deployment",
+        ],
+        "negative_filters": [],
+    }
+
+CONFIG = load_config()
+ROLE_TITLES = CONFIG["role_titles"]
 
 # Scoped to ATS platforms that return clean, structured job postings
 SERPER_QUERY_TEMPLATE = '"{role_title}" site:greenhouse.io OR site:lever.co OR site:ashbyhq.com'
 
-# TODO: Update the preferences below to match your target company profile
-HAIKU_FILTER_PROMPT = """\
+def build_haiku_filter_prompt(role_title, results):
+    """Build the Haiku filter prompt with dynamic positive/negative signals."""
+    positive = "\n".join(f"- {sig}" for sig in CONFIG["positive_signals"])
+    negative = ""
+    if CONFIG["negative_filters"]:
+        negative = "\n\nExclude roles at:\n"
+        negative += "\n".join(f"- {filt}" for filt in CONFIG["negative_filters"])
+
+    return f"""\
 These are search results for "{role_title}" job postings. Identify which are real, \
 currently-open job postings at actual companies (exclude: job aggregators, staffing agencies, \
 expired listings, news articles, LinkedIn).
 
 Prefer roles at:
-- [Describe company stage, e.g., "Series B-D SaaS or enterprise software companies"]
-- [Describe company type, e.g., "Companies building data/analytics/AI products"]
-- [Describe role type, e.g., "Roles involving customer-facing technical implementation"]
+{positive}{negative}
 
 For each real posting, return a JSON object:
 {{"company": "Company Name", "role": "Exact title from posting", "url": "direct link", \
@@ -62,6 +85,12 @@ LABEL_COLORS = {
     "offer": "0e8a16",
     "rejected": "b60205",
     "withdrew": "f9d0c4",
+    "strong-fit": "1a7f37",
+    "investable-stretch": "0550ae",
+    "long-shot-stretch": "9a6700",
+    "weak-fit": "6e7781",
+    "not-interested": "6e7781",
+    "backlog": "e1e4e8",
 }
 
 ISSUE_TEMPLATE = """\
@@ -85,18 +114,27 @@ def ensure_labels(repo):
 
 
 def get_existing_issues(repo):
-    """Return set of (company_lower, role_lower) for all open issues."""
-    existing = set()
-    for issue in repo.get_issues(state="open"):
+    """Return (company+role keys, source URLs) for all issues across all states.
+
+    Checking all states prevents re-discovery of closed issues (e.g. rejected
+    companies or duplicate postings that were closed manually).
+    URL match is the primary dedup key; company+role is the fallback.
+    """
+    existing_keys = set()
+    existing_urls = set()
+    for issue in repo.get_issues(state="all"):
         body = issue.body or ""
         company_match = re.search(r"\*\*Company:\*\*\s*(.+)", body)
         role_match = re.search(r"\*\*Role:\*\*\s*(.+)", body)
+        url_match = re.search(r"\*\*Source:\*\*\s*(.+)", body)
         if company_match and role_match:
-            existing.add((
+            existing_keys.add((
                 company_match.group(1).strip().lower(),
                 role_match.group(1).strip().lower(),
             ))
-    return existing
+        if url_match:
+            existing_urls.add(url_match.group(1).strip().lower())
+    return existing_keys, existing_urls
 
 
 def serper_search(role_title):
@@ -125,12 +163,13 @@ def haiku_filter(client, results, role_title):
         f"{i+1}. {r.get('title', '')} | {r.get('link', '')} | {r.get('snippet', '')}"
         for i, r in enumerate(results)
     )
+    prompt = build_haiku_filter_prompt(role_title, snippets)
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1024,
         messages=[{
             "role": "user",
-            "content": HAIKU_FILTER_PROMPT.format(role_title=role_title, results=snippets),
+            "content": prompt,
         }],
     )
     text = response.content[0].text.strip()
@@ -159,12 +198,16 @@ def search_jobs(client, role_title):
     return haiku_filter(client, results, role_title)
 
 
-def create_issue(repo, job, existing):
+def create_issue(repo, job, existing_keys, existing_urls):
+    url_key = job.get("url", "").strip().lower()
     company_key = job["company"].strip().lower()
     role_key = job["role"].strip().lower()
 
-    if (company_key, role_key) in existing:
-        print(f"  Skipping duplicate: {job['company']} — {job['role']}")
+    if url_key and url_key in existing_urls:
+        print(f"  Skipping duplicate (URL match): {job['company']} — {job['role']}")
+        return False
+    if (company_key, role_key) in existing_keys:
+        print(f"  Skipping duplicate (company+role): {job['company']} — {job['role']}")
         return False
 
     signals = "\n".join(f"- {s}" for s in job.get("signals", []))
@@ -183,7 +226,8 @@ def create_issue(repo, job, existing):
         labels=["discovered"],
     )
     print(f"  Created issue #{issue.number}: {issue.title}")
-    existing.add((company_key, role_key))
+    existing_keys.add((company_key, role_key))
+    existing_urls.add(url_key)
     return True
 
 
@@ -193,15 +237,15 @@ def main():
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
     ensure_labels(repo)
-    existing = get_existing_issues(repo)
-    print(f"Found {len(existing)} existing tracked roles")
+    existing_keys, existing_urls = get_existing_issues(repo)
+    print(f"Found {len(existing_keys)} existing tracked roles, {len(existing_urls)} known URLs")
 
     created = 0
     for role_title in ROLE_TITLES:
         jobs = search_jobs(client, role_title)
         print(f"  Found {len(jobs)} postings")
         for job in jobs:
-            if create_issue(repo, job, existing):
+            if create_issue(repo, job, existing_keys, existing_urls):
                 created += 1
 
     print(f"\nDone. Created {created} new issue(s).")

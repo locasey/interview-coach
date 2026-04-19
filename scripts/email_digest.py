@@ -24,14 +24,32 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 FIT_COLORS = {
-    "strong": "#1a7f37",
-    "investable stretch": "#0550ae",
-    "long-shot stretch": "#9a6700",
-    "weak": "#6e7781",
-    "pending": "#6e7781",
+    "strong-fit": "#1a7f37",
+    "investable-stretch": "#0550ae",
+    "long-shot-stretch": "#9a6700",
+    "weak-fit": "#6e7781",
+    "not-interested": "#6e7781",
+}
+FIT_DISPLAY = {
+    "strong-fit": "Strong Fit",
+    "investable-stretch": "Investable Stretch",
+    "long-shot-stretch": "Long-Shot Stretch",
+    "weak-fit": "Weak Fit",
+    "not-interested": "Not Interested",
 }
 
-PIPELINE_LABELS = {"decoded", "researched", "applied", "screening", "interviewing"}
+# Labels that indicate a fit verdict has been assigned
+FIT_VERDICT_LABELS = {"strong-fit", "investable-stretch", "long-shot-stretch", "weak-fit", "not-interested"}
+
+# Labels that remove a role from the email entirely
+EXCLUDE_FROM_EMAIL = {"weak-fit", "not-interested", "long-shot-stretch"}
+
+# Labels used to build the Watching section
+WATCHING_LABELS = {"decoded", "researched"}
+
+# Labels used to build the Active Pipeline section
+ACTIVE_LABELS = {"applied", "screening", "interviewing"}
+ACTIVE_DISPLAY = {"applied": "Applied", "screening": "Screening", "interviewing": "Interviewing"}
 
 
 def get_gmail_service():
@@ -54,73 +72,142 @@ def parse_issue_body(body):
     return fields
 
 
-def fit_color(verdict):
-    key = verdict.lower()
-    for k, v in FIT_COLORS.items():
-        if k in key:
-            return v
-    return FIT_COLORS["pending"]
+def get_label_names(issue):
+    return {label.name for label in issue.labels}
 
 
-def build_html(new_issues, pipeline_issues, week_str):
+def get_fit_verdict_label(issue):
+    """Return the fit verdict label name, or None if none assigned."""
+    names = get_label_names(issue)
+    for label in FIT_VERDICT_LABELS:
+        if label in names:
+            return label
+    return None
+
+
+def get_active_label(issue):
+    """Return the active pipeline stage label, or None."""
+    names = get_label_names(issue)
+    for label in ACTIVE_LABELS:
+        if label in names:
+            return label
+    return None
+
+
+def fit_badge(verdict_label):
+    """Return an HTML color-coded badge for a fit verdict label."""
+    if verdict_label is None:
+        return '<span style="color:#6e7781;font-size:13px;">Pending</span>'
+    color = FIT_COLORS.get(verdict_label, "#6e7781")
+    display = FIT_DISPLAY.get(verdict_label, verdict_label.replace("-", " ").title())
+    return f'<span style="color:{color};font-size:13px;">{display}</span>'
+
+
+def build_html(active_issues, watching_issues, new_issues, week_str):
+    # Active Pipeline section
+    rows_active = ""
+    for issue in active_issues:
+        f = parse_issue_body(issue.body)
+        stage_label = get_active_label(issue)
+        stage = ACTIVE_DISPLAY.get(stage_label, "Active")
+        verdict_label = get_fit_verdict_label(issue)
+        days_ago = (datetime.now(timezone.utc) - issue.created_at).days
+        rows_active += f"""
+        <tr>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;">
+            <strong>{f['company']}</strong> &middot; {f['role']}<br>
+            <span style="font-size:13px;color:#57606a;">{stage}</span>
+            &nbsp;&middot;&nbsp; {fit_badge(verdict_label)}
+            &nbsp;&middot;&nbsp;
+            <span style="font-size:12px;color:#57606a;">{days_ago}d in pipeline</span><br>
+            <a href="{issue.html_url}" style="font-size:12px;color:#0550ae;">View issue</a>
+          </td>
+        </tr>"""
+
+    # Watching section
+    rows_watching = ""
+    for issue in watching_issues:
+        f = parse_issue_body(issue.body)
+        verdict_label = get_fit_verdict_label(issue)
+        label_names = get_label_names(issue)
+        next_action = "Ready for prep" if "decoded" in label_names else "Ready for decode"
+        rows_watching += f"""
+        <tr>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;">
+            <strong>{f['company']}</strong> &middot; {f['role']}<br>
+            {fit_badge(verdict_label)}
+            &nbsp;&middot;&nbsp;
+            <span style="font-size:12px;color:#57606a;">{next_action}</span><br>
+            <a href="{issue.html_url}" style="font-size:12px;color:#0550ae;">View issue</a>
+          </td>
+        </tr>"""
+
+    # New This Week section
     rows_new = ""
     for issue in new_issues:
         f = parse_issue_body(issue.body)
-        color = fit_color(f["fit_verdict"])
+        verdict_label = get_fit_verdict_label(issue)
+        source_link = (
+            f'<a href="{f["source"]}" style="font-size:12px;color:#0550ae;">View posting</a>'
+            if f["source"] != "N/A"
+            else ""
+        )
         rows_new += f"""
         <tr>
           <td style="padding:8px 0;border-bottom:1px solid #eee;">
             <strong>{f['company']}</strong> &middot; {f['role']}<br>
-            <span style="color:{color};font-size:13px;">{f['fit_verdict']}</span><br>
-            <a href="{f['source']}" style="font-size:12px;color:#0550ae;">View posting</a>
+            {fit_badge(verdict_label)}
+            {f'&nbsp;&middot;&nbsp; {source_link}' if source_link else ''}
             &nbsp;&middot;&nbsp;
             <a href="{issue.html_url}" style="font-size:12px;color:#0550ae;">View issue</a>
           </td>
         </tr>"""
 
-    rows_pipeline = ""
-    for issue in pipeline_issues:
-        f = parse_issue_body(issue.body)
-        label_names = [l.name for l in issue.labels if l.name in PIPELINE_LABELS]
-        stage = label_names[0].title() if label_names else "Active"
-        days_ago = (datetime.now(timezone.utc) - issue.created_at).days
-        rows_pipeline += f"""
-        <tr>
-          <td style="padding:8px 0;border-bottom:1px solid #eee;">
-            <strong>{f['company']}</strong> &middot; {f['role']}<br>
-            <span style="font-size:13px;color:#57606a;">{stage} &mdash; added {days_ago}d ago</span>
-            &nbsp;&middot;&nbsp;
-            <a href="{issue.html_url}" style="font-size:12px;color:#0550ae;">View issue</a>
-          </td>
-        </tr>"""
+    active_section = f"""
+    <h3 style="margin:0 0 8px;font-size:15px;color:#24292f;">
+      Active Pipeline ({len(active_issues)})
+    </h3>
+    <table width="100%" cellpadding="0" cellspacing="0">{rows_active}</table>
+    """ if active_issues else ""
+
+    watching_section = f"""
+    <h3 style="margin:24px 0 8px;font-size:15px;color:#24292f;">
+      Watching ({len(watching_issues)})
+    </h3>
+    <table width="100%" cellpadding="0" cellspacing="0">{rows_watching}</table>
+    """ if watching_issues else ""
 
     new_section = f"""
-    <h3 style="margin:0 0 8px;font-size:15px;color:#24292f;">
+    <h3 style="margin:24px 0 8px;font-size:15px;color:#24292f;">
       New This Week ({len(new_issues)})
     </h3>
     <table width="100%" cellpadding="0" cellspacing="0">{rows_new}</table>
     """ if new_issues else ""
-
-    pipeline_section = f"""
-    <h3 style="margin:24px 0 8px;font-size:15px;color:#24292f;">
-      In Your Pipeline ({len(pipeline_issues)})
-    </h3>
-    <table width="100%" cellpadding="0" cellspacing="0">{rows_pipeline}</table>
-    """ if pipeline_issues else ""
 
     return f"""
     <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
       max-width:600px;margin:0 auto;padding:24px;color:#24292f;">
       <h2 style="margin:0 0 4px;font-size:18px;">Job Radar &middot; {week_str}</h2>
       <hr style="border:none;border-top:1px solid #eee;margin:12px 0 20px;">
+      {active_section}
+      {watching_section}
       {new_section}
-      {pipeline_section}
       <hr style="border:none;border-top:1px solid #eee;margin:24px 0 12px;">
       <p style="font-size:12px;color:#57606a;margin:0;">
-        Drop a job URL or paste a JD into your coach to track it.
+        Drop a job URL or paste a JD into your coach to track it. Run <code>triage</code> to quickly assign fit verdicts.
       </p>
     </body></html>
     """
+
+
+def build_subject(active_count, new_count, week_str):
+    parts = []
+    if active_count:
+        parts.append(f"{active_count} in pipeline")
+    if new_count:
+        parts.append(f"{new_count} new role{'s' if new_count != 1 else ''}")
+    signal = ", ".join(parts) if parts else "no activity"
+    return f"Job Radar · {signal} · {week_str}"
 
 
 def send_email(service, to, subject, html):
@@ -139,31 +226,43 @@ def main():
     repo = gh.get_repo(os.environ["GITHUB_REPO"])
 
     one_week_ago = datetime.now(timezone.utc) - timedelta(days=7)
-    week_str = f"Week of {datetime.now().strftime('%b %d, %Y')}"
+    week_str = datetime.now(timezone.utc).strftime("Week of %b %d, %Y")
 
     all_open = list(repo.get_issues(state="open"))
 
+    # Active Pipeline: any open issue with an active-stage label
+    active_issues = [
+        i for i in all_open
+        if get_active_label(i) is not None
+    ]
+
+    # Watching: strong-fit or investable-stretch + decoded or researched, not yet in active pipeline
+    watching_issues = [
+        i for i in all_open
+        if get_fit_verdict_label(i) in {"strong-fit", "investable-stretch"}
+        and get_label_names(i) & WATCHING_LABELS
+        and get_active_label(i) is None
+    ]
+
+    # New This Week: discovered in last 7 days, excluding noisy verdicts
     new_issues = [
         i for i in all_open
         if any(l.name == "discovered" for l in i.labels)
         and i.created_at >= one_week_ago
+        and not (get_label_names(i) & EXCLUDE_FROM_EMAIL)
     ]
 
-    pipeline_issues = [
-        i for i in all_open
-        if any(l.name in PIPELINE_LABELS for l in i.labels)
-    ]
-
-    if not new_issues and not pipeline_issues:
+    if not active_issues and not watching_issues and not new_issues:
         print("Nothing to report — skipping email.")
         return
 
-    html = build_html(new_issues, pipeline_issues, week_str)
+    html = build_html(active_issues, watching_issues, new_issues, week_str)
+    subject = build_subject(len(active_issues), len(new_issues), week_str)
     service = get_gmail_service()
     send_email(
         service,
         to=os.environ["DIGEST_EMAIL_TO"],
-        subject=f"Job Radar · {week_str}",
+        subject=subject,
         html=html,
     )
 

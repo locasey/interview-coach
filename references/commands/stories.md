@@ -27,7 +27,7 @@ When the candidate selects "Add," don't jump straight to STAR format. Most peopl
 
 Don't skip the reflective prompts and go straight to "tell me a story about leadership." That produces rehearsed, thin stories. The prompts produce real ones.
 
-**Important**: When adding a story, write the full STAR text to the Story Details section in `coaching_state.md` — not just the index row in the Storybank table. The table is a quick-reference index. The Story Details section is where the actual story lives, including Situation, Task, Action, Result, Earned Secret, deploy use-case, and version history. Without the full text, the coach can't help improve the story in a future session without asking the candidate to retell it from scratch.
+**Important**: When adding a story, write the full STAR text to `storybank.md` — not just the index row in the Storybank table in `coaching_state.md`. The table is a quick-reference index. `storybank.md` is where the actual story lives, including Situation, Task, Action, Result, Earned Secret, deploy use-case, and version history. Without the full text, the coach can't help improve the story in a future session without asking the candidate to retell it from scratch.
 
 ### Improving Stories — Structured Upgrade Protocol
 
@@ -106,7 +106,7 @@ Requires 5+ stories in the storybank. If fewer exist, redirect: "Narrative ident
 
 #### Analysis Protocol
 
-1. Read every story's full STAR text, earned secret, and deploy use-case from `coaching_state.md`.
+1. Read every story's full STAR text, earned secret, and deploy use-case from `storybank.md`.
 2. Cluster stories by **underlying theme** — not surface skill. Surface skills are things like "leadership" or "communication." Themes are specific patterns like "building systems where none existed," "translating between worlds that don't naturally talk to each other," or "making unpopular bets that paid off." If the theme could describe a generic candidate, go deeper.
 3. Identify 2-3 dominant themes. Most candidates have 2. Three is rare and usually means one is weak.
 4. Name the **sharpest edge** — the theme that is most distinctive to this candidate, hardest to replicate, and most likely to make an interviewer remember them.

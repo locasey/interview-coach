@@ -3,7 +3,8 @@ name: Weekly Email Digest
 on:
   schedule:
     - cron: '0 14 * * 1'  # Monday 9am ET (after scanner)
-  workflow_dispatch:       # Manual trigger for testing
+    - cron: '0 14 * * 4'  # Thursday 9am ET (after scanner)
+  workflow_dispatch:       # Manual trigger (available in Actions tab)
 
 jobs:
   email:
@@ -13,10 +14,10 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.1.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v5.1.0
         with:
           python-version: '3.12'
 
